@@ -20,10 +20,10 @@ import db
 SRC = {
     "rain": dict(host="73pd35526.goho.co", port=12056, topic="Rain/#",
                  user=os.environ.get("RAIN_MQTT_USER","rain_readonly"),
-                 pwd=os.environ.get("RAIN_MQTT_PWD",""))),
+                 pwd=os.environ.get("RAIN_MQTT_PWD","")),
     "runoff": dict(host="73pd35526.goho.co", port=12056, topic="Runoff/#",
                    user=os.environ.get("RUNOFF_MQTT_USER","runoff_readonly"),
-                   pwd=os.environ.get("RUNOFF_MQTT_PWD",""))),
+                   pwd=os.environ.get("RUNOFF_MQTT_PWD","")),
 }
 
 CNT = {"rain": 0, "runoff": 0, "drop": 0}

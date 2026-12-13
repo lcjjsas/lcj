@@ -1,6 +1,6 @@
 services:
   db:
-    image: docker.m.daocloud.io/library/postgres:16-alpine
+    image: postgres:16-alpine
     container_name: hydro-pg
     environment:
       POSTGRES_DB: hydro
@@ -15,7 +15,7 @@ services:
     restart: unless-stopped
 
   mqtt:
-    image: docker.m.daocloud.io/library/eclipse-mosquitto:2
+    image: eclipse-mosquitto:2
     container_name: hydro-mqtt
     ports:
       - "1883:1883"
