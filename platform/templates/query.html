@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block page %}查询系统{% endblock %}
+{% block content %}
+<div class="card" style="margin-bottom:14px">
+  <h3>历史数据查询</h3>
+  <div class="row">
+    <select id="st">
+      <option value="">全部测站</option>
+      {% for s in stations %}<option value="{{ s.stcd }}">{{ s.stcd }} {{ s.stnm }}</option>{% endfor %}
+    </select>
+    <select id="el">
+      <option value="">全部要素</option>
+      <option value="P">降水量</option><option value="Z">水位</option>
+      <option value="Q">流量</option><option value="PH">pH</option>
+      <option value="TB">浊度</option><option value="AT">气温</option>
+    </select>
+    <input id="t0" type="datetime-local">
+    <span style="color:#7e9cb8">至</span>
+    <input id="t1" type="datetime-local">
+    <button class="btn pri" onclick="doQuery()">查 询</button>
+    <button class="btn" onclick="doExport()">导出 CSV</button>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <h3>过程线</h3>
+  <div id="chart" style="height:300px"></div>
+</div>
+
+<div class="card">
+  <h3>数据列表 <span id="cnt" style="margin-left:auto;color:#7e9cb8;font-size:12px;font-weight:400"></span></h3>
+  <div class="tw" style="max-height:420px">
+    <table><thead><tr><th>站码</th><th>要素</th><th>时间</th><th>数值</th><th>质量码</th></tr></thead>
+      <tbody id="tb"><tr><td colspan="5" style="color:#7e9cb8">请先查询</td></tr></tbody></table>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+let CH=null, LAST=[];
+function params(){
+  const p = new URLSearchParams();
+  const st=document.getElementById('st').value, el=document.getElementById('el').value;
+  const t0=document.getElementById('t0').value, t1=document.getElementById('t1').value;
+  if(st) p.set('stcd',st); if(el) p.set('elem',el);
+  if(t0) p.set('t0',t0.replace('T',' ')); if(t1) p.set('t1',t1.replace('T',' '));
+  p.set('limit', 500);
+  return p.toString();
+}
+async function doQuery(){
+  const d = await (await fetch('/api/query?'+params())).json();
+  LAST = d;
+  document.getElementById('cnt').textContent = `共 ${d.length} 条`;
+  document.getElementById('tb').innerHTML = d.length ? d.map(r=>`
+    <tr><td style="font-family:Consolas">${r.stcd}</td><td>${r.elem}</td>
+    <td>${r.ts}</td><td style="font-family:Consolas">${r.val}</td><td>${r.qc}</td></tr>`).join('')
+    : '<tr><td colspan="5" style="color:#7e9cb8">无数据</td></tr>';
+  draw(d);
+}
+function draw(d){
+  if(!CH) CH = echarts.init(document.getElementById('chart'));
+  const s = d.slice().reverse();
+  const opt = baseOpt();
+  opt.xAxis = {type:'category', data:s.map(x=>x.ts.slice(5,16)),
+    axisLine:{lineStyle:{color:'#22415c'}}, axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.yAxis = {type:'value', splitLine:{lineStyle:{color:'rgba(120,170,210,.12)'}},
+    axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.series = [{type:'line', data:s.map(x=>x.val), smooth:true, showSymbol:false,
+    lineStyle:{color:'#22d3ee',width:2},
+    areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,
+      [{offset:0,color:'rgba(34,211,238,.3)'},{offset:1,color:'rgba(34,211,238,0)'}])}}];
+  CH.setOption(opt,true);
+}
+function doExport(){ window.location = '/api/export?' + params(); }
+function init(){
+  document.getElementById('st').value='TT01';
+  document.getElementById('el').value='Z';
+  const t1=new Date(), t0=new Date(Date.now()-48*3600*1000);
+  const fmt=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  document.getElementById('t0').value=fmt(t0);
+  document.getElementById('t1').value=fmt(t1);
+  doQuery();
+}
+init();
+</script>
+{% endblock %}

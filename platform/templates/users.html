@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block page %}用户管理{% endblock %}
+{% block content %}
+<div class="grid g23">
+  <div class="card">
+    <h3>用户列表</h3>
+    <div class="tw" style="max-height:520px">
+      <table><thead><tr><th>ID</th><th>用户名</th><th>姓名</th><th>角色</th>
+        <th>状态</th><th>创建日期</th><th>操作</th></tr></thead>
+        <tbody id="tb"></tbody></table>
+    </div>
+    <p class="scroll-note">角色：admin 管理员（可审核、管用户）、operator 值班员（可审核）、viewer 浏览。</p>
+  </div>
+
+  <div class="card">
+    <h3>新增用户</h3>
+    <label>用户名</label><input id="u" style="width:100%">
+    <label>姓名</label><input id="rn" style="width:100%">
+    <label>初始密码</label><input id="p" type="password" style="width:100%">
+    <label>角色</label>
+    <select id="r" style="width:100%">
+      <option value="viewer">viewer 浏览</option>
+      <option value="operator">operator 值班员</option>
+      <option value="admin">admin 管理员</option>
+    </select>
+    <button class="btn pri" style="width:100%;justify-content:center;margin-top:14px"
+            onclick="addUser()">创建用户</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+const ROLE = {admin:'管理员', operator:'值班员', viewer:'浏览'};
+async function load(){
+  const d = await (await fetch('/api/users')).json();
+  document.getElementById('tb').innerHTML = d.map(u=>`
+    <tr><td>${u.id}</td><td style="font-family:Consolas">${u.username}</td>
+    <td>${u.realname||'--'}</td><td>${ROLE[u.role]||u.role}</td>
+    <td>${u.enabled?'<span class="badge b-ok">启用</span>':'<span class="badge b-danger">停用</span>'}</td>
+    <td style="color:#7e9cb8">${u.d}</td>
+    <td><button class="btn sm" onclick="toggle(${u.id})">${u.enabled?'停用':'启用'}</button></td>
+    </tr>`).join('');
+}
+async function addUser(){
+  const b = {username:document.getElementById('u').value.trim(),
+             realname:document.getElementById('rn').value.trim(),
+             password:document.getElementById('p').value,
+             role:document.getElementById('r').value};
+  if(!b.username||!b.password) return alert('用户名和密码必填');
+  const r = await (await fetch('/api/user_add',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
+  if(!r.ok) return alert(r.msg||'创建失败');
+  document.getElementById('u').value=''; document.getElementById('p').value='';
+  load();
+}
+async function toggle(id){
+  await fetch('/api/user_toggle',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id})});
+  load();
+}
+load();
+</script>
+{% endblock %}

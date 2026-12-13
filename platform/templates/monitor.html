@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block page %}实时监控{% endblock %}
+{% block content %}
+<div class="grid g23">
+  <div class="card">
+    <h3>测站实时数据
+      <span style="margin-left:auto;font-size:11.5px;color:#7e9cb8;font-weight:400">
+        每 5 秒刷新 · <span id="last">--</span></span>
+    </h3>
+    <div class="row" style="margin-bottom:10px">
+      <select id="f-type" onchange="render()">
+        <option value="">全部站类</option>
+        <option value="HY">水文站</option><option value="WL">水位站</option>
+        <option value="PP">雨量站</option><option value="WQ">水质站</option>
+        <option value="MET">气象站</option>
+      </select>
+      <input id="f-kw" placeholder="站码 / 站名" oninput="render()" style="width:180px">
+      <span style="margin-left:auto;color:#7e9cb8;font-size:12px">
+        共 <b id="cnt" style="color:#22d3ee">0</b> 站</span>
+    </div>
+    <div class="tw">
+      <table>
+        <thead><tr><th>站码</th><th>站名</th><th>类型</th><th>水位(m)</th>
+          <th>流量(m³/s)</th><th>雨量(mm)</th><th>最近上报</th><th>状态</th></tr></thead>
+        <tbody id="tb"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h3>站点位置</h3>
+    <div id="map2"></div>
+    <div class="legend"><span><i class="dot on"></i>在线</span>
+      <span><i class="dot off"></i>离线</span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+let DATA = [], MAP=null, MK={};
+
+async function load(){
+  DATA = await (await fetch('/api/stations')).json();
+  render(); drawMap();
+  document.getElementById('last').textContent = new Date().toLocaleTimeString('zh-CN');
+}
+function render(){
+  const t = document.getElementById('f-type').value;
+  const kw = (document.getElementById('f-kw').value||'').trim();
+  const rows = DATA.filter(s => (!t || s.sttp===t) &&
+     (!kw || s.stcd.includes(kw) || s.stnm.includes(kw)));
+  document.getElementById('cnt').textContent = rows.length;
+  document.getElementById('tb').innerHTML = rows.map(s=>`
+    <tr>
+      <td style="font-family:Consolas">${s.stcd}</td>
+      <td>${s.stnm}</td>
+      <td><span class="badge b-info">${typeName(s.sttp)}</span></td>
+      <td style="font-family:Consolas">${s.z==null?'--':s.z.toFixed(2)}</td>
+      <td style="font-family:Consolas">${s.q==null?'--':s.q.toFixed(1)}</td>
+      <td style="font-family:Consolas">${s.p==null?'--':s.p.toFixed(1)}</td>
+      <td style="color:#7e9cb8">${s.tz? s.tz.substring(0,16).replace('T',' ') : '--'}</td>
+      <td>${s.online?'<i class="dot on"></i>在线':'<i class="dot off"></i>离线'}</td>
+    </tr>`).join('');
+}
+function typeName(t){return {HY:'水文站',WL:'水位站',PP:'雨量站',WQ:'水质站',MET:'气象站'}[t]||t;}
+
+async function drawMap(){
+  if(!MAP){
+    MAP = L.map('map2',{center:[43.45,87.00],zoom:11,attributionControl:false});
+    L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+                {subdomains:'01234567', maxZoom:17}).addTo(MAP);
+    L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=cia_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+                {subdomains:'01234567', maxZoom:17}).addTo(MAP);
+    fetch('/static/img/basin.geojson').then(r=>r.json()).then(bj=>{
+      L.geoJSON(bj,{style:{color:'#22d3ee',weight:2,fill:false,dashArray:'6 4'}}).addTo(MAP);
+    });
+    setTimeout(()=>{MAP.invalidateSize(); MAP.fitBounds([[43.12,86.64],[43.75,87.30]]);},300);
+  }
+  Object.values(MK).forEach(m=>MAP.removeLayer(m)); MK={};
+  DATA.forEach(s=>{
+    const m = L.circleMarker([s.lat,s.lon],{radius:6,color:'#fff',weight:1,
+      fillColor:s.online?'#22c55e':'#64748b',fillOpacity:1}).addTo(MAP);
+    m.bindPopup(`<b>${s.stcd} ${s.stnm}</b><br>${typeName(s.sttp)}<br>` +
+      `水位 ${s.z??'--'} m　流量 ${s.q??'--'} m³/s`);
+    MK[s.stcd]=m;
+  });
+}
+load(); setInterval(load, 5000);
+</script>
+{% endblock %}
+

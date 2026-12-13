@@ -1,0 +1,327 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>头屯河上游流域水文自动测报系统</title>
+<link rel="stylesheet" href="static/css/leaflet.css">
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#ffffff; --line:#e3e8ef; --ink:#1f2937; --sub:#6b7280;
+    --blue:#1f6feb; --green:#16a34a; --yellow:#f59e0b; --red:#dc2626;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;
+       background:var(--bg);color:var(--ink)}
+  header{background:linear-gradient(90deg,#0b3d91,#1f6feb);color:#fff;padding:14px 22px;
+         display:flex;align-items:center;justify-content:space-between}
+  header h1{font-size:19px;margin:0;letter-spacing:1px;font-weight:600}
+  header .meta{font-size:12px;opacity:.9;text-align:right;line-height:1.6}
+  .wrap{padding:14px 18px 24px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px;
+       box-shadow:0 1px 2px rgba(16,24,40,.04)}
+  .kpi .label{font-size:12px;color:var(--sub)}
+  .kpi .value{font-size:26px;font-weight:700;margin-top:4px}
+  .kpi .unit{font-size:13px;color:var(--sub);margin-left:4px;font-weight:400}
+  .main{display:grid;grid-template-columns:1.35fr 1fr;gap:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .card h3{margin:0;padding:10px 14px;font-size:14px;border-bottom:1px solid var(--line);
+           display:flex;justify-content:space-between;align-items:center}
+  #map{height:460px}
+  .tablewrap{height:460px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:8px 10px;
+     border-bottom:1px solid var(--line);color:var(--sub);font-weight:600}
+  td{padding:7px 10px;border-bottom:1px solid #f1f4f8}
+  tr.sel{background:#eef4ff}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+  .st-online{background:var(--green)} .st-offline{background:#9ca3af} .st-alarm{background:var(--red)}
+  .tabs{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .tab{padding:6px 14px;border-radius:16px;font-size:13px;cursor:pointer;background:#eef2f7;color:#374151}
+  .tab.active{background:var(--blue);color:#fff}
+  #chart{height:340px}
+  .toolbar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--sub)}
+  select,button{font-family:inherit;font-size:13px;padding:5px 10px;border-radius:6px;
+    border:1px solid var(--line);background:#fff;cursor:pointer}
+  button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .warn-table td:first-child{font-weight:600}
+  .lv-蓝色{color:#1d4ed8} .lv-黄色{color:#b45309} .lv-橙色{color:#c2410c} .lv-红色{color:#b91c1c}
+  .leaflet-popup-content{font-size:12.5px;line-height:1.7;margin:10px 12px}
+  .pop-t{font-weight:700;font-size:13.5px;margin-bottom:4px}
+  .badge{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;color:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>头屯河上游流域水文自动测报系统</h1>
+  <div class="meta">
+    <div id="clock">--</div>
+    <div id="datatime">数据时间：--</div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi"><div class="label">测站总数</div>
+      <div class="value" id="k-st">--<span class="unit">处</span></div></div>
+    <div class="kpi"><div class="label">在线率</div>
+      <div class="value" id="k-rate">--<span class="unit">%</span></div></div>
+    <div class="kpi"><div class="label">出山口当前水位</div>
+      <div class="value" id="k-z">--<span class="unit">m</span></div></div>
+    <div class="kpi"><div class="label">水库蓄水量（示意）</div>
+      <div class="value" id="k-v">--<span class="unit">万m³</span></div></div>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <h3>流域一张图（DEM 渲染 + 站点状态）
+        <span class="toolbar">
+          <span><i class="dot st-online"></i>正常</span>
+          <span><i class="dot st-alarm"></i>告警</span>
+          <span><i class="dot st-offline"></i>离线</span>
+        </span>
+      </h3>
+      <div id="map"></div>
+    </div>
+
+    <div class="card">
+      <h3>测站一览 <span class="toolbar" id="station-count"></span></h3>
+      <div class="tablewrap">
+        <table id="st-table">
+          <thead><tr><th>站码</th><th>站名</th><th>类型</th><th>高程</th><th>最新值</th><th>状态</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <div class="tabs">
+      <div class="tab active" data-tab="z">水位过程线</div>
+      <div class="tab" data-tab="p">雨量柱状图</div>
+      <div class="tab" data-tab="multi">多站对比</div>
+      <div class="tab" data-tab="warn">预警信息</div>
+      <div style="flex:1"></div>
+      <span class="toolbar">
+        <select id="sel-st"></select>
+        <select id="sel-days"><option value="7">近 7 天</option><option value="3">近 3 天</option>
+          <option value="1">近 1 天</option></select>
+        <button id="btn-csv">导出 CSV</button>
+        <button id="btn-xlsx" class="primary">导出 Excel</button>
+      </span>
+    </div>
+    <div id="chart"></div>
+    <div id="warn-panel" style="display:none;padding:10px 14px;max-height:340px;overflow:auto">
+      <table class="warn-table">
+        <thead><tr><th>时间</th><th>站名</th><th>要素</th><th>等级</th><th>阈值</th><th>实测</th><th>说明</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="static/js/leaflet.js"></script>
+<script src="static/js/echarts.min.js"></script>
+<script>
+let CFG=null, MAP=null, MARKERS={}, CHART=null, STATIONS=[], SELECTED="TT01", TAB="z";
+const TYPE_NAME={PP:"雨量站",WL:"水位站",HY:"水文站",WQ:"水质站",MET:"气象站"};
+const STATE_COLOR={online:"#16a34a",alarm:"#dc2626",offline:"#9ca3af"};
+
+async function jget(u){const r=await fetch(u);return await r.json();}
+
+function fmt(v,d=2){return (v===null||v===undefined)?"--":Number(v).toFixed(d);}
+
+function tick(){
+  const d=new Date();
+  document.getElementById("clock").textContent=
+    d.toLocaleString("zh-CN",{hour12:false});
+}
+setInterval(tick,1000); tick();
+
+async function initMap(){
+  const bm=CFG.basemap;
+  MAP=L.map("map",{crs:L.CRS.Simple,attributionControl:false,zoomControl:true,
+                   minZoom:-8,maxZoom:1,zoomSnap:0.1});
+  const bounds=[[bm.ymin,bm.xmin],[bm.ymax,bm.xmax]];
+  L.imageOverlay("static/img/dem_basin.png",bounds,{opacity:1}).addTo(MAP);
+  MAP.fitBounds(bounds);
+  MAP.setMaxBounds(bounds);
+}
+
+function drawMarkers(rows){
+  rows.forEach(r=>{
+    const key=r.stcd;
+    const color=STATE_COLOR[r.state];
+    if(MARKERS[key]){
+      MARKERS[key].setStyle({color:color,fillColor:color});
+    }else{
+      const m=L.circleMarker([r.y,r.x],{radius:6,color:"#fff",weight:1.5,
+          fillColor:color,fillOpacity:1}).addTo(MAP);
+      m.bindPopup("",{maxWidth:260});
+      m.on("click",()=>selectStation(r.stcd));
+      MARKERS[key]=m;
+    }
+    MARKERS[key].setPopupContent(popupHtml(r));
+  });
+}
+
+function popupHtml(r){
+  let rows="";
+  for(const [k,v] of Object.entries(r.vals)){
+    rows+=`<div>${CFG.elements[k]?CFG.elements[k][0]:k}：<b>${fmt(v)}</b> ${CFG.elements[k]?CFG.elements[k][1]:""}</div>`;
+  }
+  const badge=r.state==="online"?"<span class='badge' style='background:#16a34a'>正常</span>":
+              r.state==="alarm"?"<span class='badge' style='background:#dc2626'>告警</span>":
+              "<span class='badge' style='background:#9ca3af'>离线</span>";
+  return `<div class="pop-t">${r.stcd} ${r.stnm}</div>
+    <div>类型：${TYPE_NAME[r.sttp]||r.sttp}　${badge}</div>
+    <div>高程：${fmt(r.elev,0)} m　通信：${r.comm||"--"}</div>
+    <div style="margin-top:6px">${rows}</div>
+    <div style="color:#6b7280;margin-top:4px">最近：${r.last||"--"}</div>`;
+}
+
+function renderTable(rows){
+  const tb=document.querySelector("#st-table tbody");
+  tb.innerHTML="";
+  rows.forEach(r=>{
+    const tr=document.createElement("tr");
+    if(r.stcd===SELECTED) tr.className="sel";
+    const mainElem=r.vals["Z"]!==undefined?"Z":(r.vals["P"]!==undefined?"P":"");
+    const mv=mainElem?(fmt(r.vals[mainElem])+` ${CFG.elements[mainElem][1]}`):"--";
+    tr.innerHTML=`<td>${r.stcd}</td><td>${r.stnm}</td>
+      <td>${TYPE_NAME[r.sttp]||r.sttp}</td><td>${fmt(r.elev,0)}</td>
+      <td>${mv}</td>
+      <td><i class="dot st-${r.state}"></i>${r.state==="online"?"正常":r.state==="alarm"?"告警":"离线"}</td>`;
+    tr.onclick=()=>selectStation(r.stcd);
+    tb.appendChild(tr);
+  });
+  document.getElementById("station-count").textContent=`共 ${rows.length} 处`;
+}
+
+function selectStation(code){
+  SELECTED=code;
+  document.getElementById("sel-st").value=code;
+  renderTable(STATIONS);
+  loadChart();
+}
+
+async function loadOverview(){
+  const o=await jget("/api/overview");
+  document.getElementById("k-st").innerHTML=o.n_station+'<span class="unit">处</span>';
+  document.getElementById("k-rate").innerHTML=o.online_rate+'<span class="unit">%</span>';
+  document.getElementById("k-z").innerHTML=fmt(o.z_outlet)+'<span class="unit">m</span>';
+  document.getElementById("k-v").innerHTML=(o.reservoir_v||0).toLocaleString()+'<span class="unit">万m³</span>';
+  document.getElementById("datatime").textContent="数据时间："+(o.data_time||"--");
+}
+
+async function loadStations(){
+  STATIONS=await jget("/api/stations");
+  drawMarkers(STATIONS);
+  renderTable(STATIONS);
+  const sel=document.getElementById("sel-st");
+  if(sel.options.length===0){
+    STATIONS.forEach(s=>{
+      const o=document.createElement("option");
+      o.value=s.stcd; o.textContent=`${s.stcd} ${s.stnm}`;
+      sel.appendChild(o);
+    });
+    sel.value=SELECTED;
+  }
+}
+
+function baseGrid(){return {left:58,right:24,top:30,bottom:40};}
+
+async function loadChart(){
+  if(!CHART) CHART=echarts.init(document.getElementById("chart"));
+  document.getElementById("warn-panel").style.display = TAB==="warn"?"block":"none";
+  document.getElementById("chart").style.display = TAB==="warn"?"none":"block";
+  if(TAB==="warn"){ await loadWarnings(); CHART.clear(); return; }
+  const days=document.getElementById("sel-days").value;
+
+  if(TAB==="z"||TAB==="p"){
+    const elem=TAB==="z"?"Z":"P";
+    const d=await jget(`/api/series?stcd=${SELECTED}&elem=${elem}&days=${days}`);
+    const unit=CFG.elements[elem][1], name=CFG.elements[elem][0];
+    const opt={
+      tooltip:{trigger:"axis"},grid:baseGrid(),
+      xAxis:{type:"category",data:d.tm,axisLabel:{fontSize:10,rotate:0}},
+      yAxis:{type:"value",name:`${name}/${unit}`},
+      series:[TAB==="z"?
+        {type:"line",data:d.val,smooth:true,showSymbol:false,
+         lineStyle:{width:2,color:"#1f6feb"},
+         areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,
+           [{offset:0,color:"rgba(31,111,235,.35)"},{offset:1,color:"rgba(31,111,235,0)"}])}}:
+        {type:"bar",data:d.val,itemStyle:{color:"#38bdf8"}}]
+    };
+    CHART.setOption(opt,true);
+    return;
+  }
+
+  if(TAB==="multi"){
+    const pick=STATIONS.filter(s=>s.sttp==="WL"||s.sttp==="HY").slice(0,4).map(s=>s.stcd);
+    const arr=await jget(`/api/series_multi?stcds=${pick.join(",")}&elem=Z&days=${days}`);
+    const series=arr.map(a=>({name:a.stcd+" "+a.name,type:"line",data:a.val,
+      smooth:true,showSymbol:false,lineStyle:{width:2}}));
+    CHART.setOption({tooltip:{trigger:"axis"},legend:{top:4,textStyle:{fontSize:11}},
+      grid:{...baseGrid(),top:46},
+      xAxis:{type:"category",data:arr[0]?arr[0].tm:[]},
+      yAxis:{type:"value",name:"水位/m"},series:series},true);
+  }
+}
+
+async function loadWarnings(){
+  const rows=await jget("/api/warnings");
+  const tb=document.querySelector("#warn-panel tbody");
+  tb.innerHTML="";
+  rows.slice(0,200).forEach(r=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${r.tm}</td><td>${r.stnm}</td><td>${r.elem_name}</td>
+      <td class="lv-${r.level}">${r.level}</td><td>${r.thr}</td>
+      <td><b>${r.val}</b></td><td>${r.note||""}</td>`;
+    tb.appendChild(tr);
+  });
+}
+
+function bindTabs(){
+  document.querySelectorAll(".tab").forEach(t=>{
+    t.onclick=()=>{
+      document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+      t.classList.add("active"); TAB=t.dataset.tab; loadChart();
+    };
+  });
+  document.getElementById("sel-st").onchange=e=>{SELECTED=e.target.value;
+    renderTable(STATIONS); loadChart();};
+  document.getElementById("sel-days").onchange=loadChart;
+  document.getElementById("btn-csv").onclick=()=>{
+    const elem=TAB==="p"?"P":"Z";
+    window.location=`/api/export?stcd=${SELECTED}&elem=${elem}&days=${document.getElementById("sel-days").value}&fmt=csv`;
+  };
+  document.getElementById("btn-xlsx").onclick=()=>{
+    const elem=TAB==="p"?"P":"Z";
+    window.location=`/api/export?stcd=${SELECTED}&elem=${elem}&days=${document.getElementById("sel-days").value}&fmt=xlsx`;
+  };
+}
+
+(async function main(){
+  CFG=await jget("/api/config");
+  const q=new URLSearchParams(location.search);
+  if(q.get("stcd")) SELECTED=q.get("stcd");
+  if(q.get("tab")) TAB=q.get("tab");
+  if(q.get("days")) document.getElementById("sel-days").value=q.get("days");
+  if(TAB!=="z"){
+    document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.tab===TAB));
+  }
+  await initMap();
+  await loadStations();
+  await loadOverview();
+  bindTabs();
+  await loadChart();
+  setInterval(async()=>{await loadStations(); await loadOverview();},8000);
+})();
+</script>
+</body>
+</html>
+
+
+

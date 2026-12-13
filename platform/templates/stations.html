@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block page %}测站管理{% endblock %}
+{% block content %}
+<div class="grid g23">
+  <div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="tab">
+        <span class="on" data-t="reg" onclick="switchTab('reg')">已注册测站</span>
+        <span data-t="audit" onclick="switchTab('audit')">待审核 <b id="pend" style="color:#f59e0b"></b></span>
+        <span data-t="drop" onclick="switchTab('drop')">丢弃记录</span>
+      </div>
+
+      <div id="tab-reg">
+        <div class="tw" style="max-height:460px">
+          <table><thead><tr><th>站码</th><th>站名</th><th>类型</th><th>经度</th>
+            <th>纬度</th><th>最近上报</th><th>状态</th></tr></thead>
+            <tbody id="tb-reg"></tbody></table>
+        </div>
+      </div>
+
+      <div id="tab-audit" style="display:none">
+        <div class="tw" style="max-height:460px">
+          <table><thead><tr><th>站码</th><th>站名</th><th>类型</th><th>坐标</th>
+            <th>提交人</th><th>时间</th><th>操作</th></tr></thead>
+            <tbody id="tb-audit"></tbody></table>
+        </div>
+      </div>
+
+      <div id="tab-drop" style="display:none">
+        <div class="tw" style="max-height:460px">
+          <table><thead><tr><th>站码</th><th>丢弃原因</th><th>条数</th><th>最近时间</th></tr></thead>
+            <tbody id="tb-drop"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>新增测站（注册）</h3>
+    <label>站码</label><input id="stcd" placeholder="如 TT28" style="width:100%">
+    <label>测站名称</label><input id="stnm" placeholder="如 5号子流域雨量站" style="width:100%">
+    <label>站类</label>
+    <select id="sttp" style="width:100%">
+      <option value="PP">雨量站</option><option value="WL">水位站</option>
+      <option value="HY">水文站</option><option value="WQ">水质站</option>
+      <option value="MET">气象站</option>
+    </select>
+    <label>站址描述</label><input id="addr" placeholder="如 5 号子流域北坡" style="width:100%">
+    <label>在地图上点选位置（经纬度自动填入）</label>
+    <div id="pickmap"></div>
+    <div class="row" style="margin-top:8px">
+      <span style="font-size:12px;color:#7e9cb8">经度</span><input id="lon" style="width:110px" readonly>
+      <span style="font-size:12px;color:#7e9cb8">纬度</span><input id="lat" style="width:110px" readonly>
+    </div>
+    <button class="btn pri" style="width:100%;justify-content:center;margin-top:12px"
+            onclick="submitReg()">提交注册（待审核）</button>
+    <p class="scroll-note" id="mapnote"></p>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+const IS_AMAP = {{ 'true' if amap_key else 'false' }};
+let pick = {lon:null, lat:null, utm:false}, PICKMAP=null;
+
+function switchTab(t){
+  document.querySelectorAll('.tab span').forEach(s=>s.classList.toggle('on', s.dataset.t===t));
+  ['reg','audit','drop'].forEach(x=>document.getElementById('tab-'+x).style.display = (x===t?'block':'none'));
+  if(t==='audit') loadAudit(); if(t==='drop') loadDrop(); if(t==='reg') loadReg();
+}
+
+async function loadReg(){
+  const d = await (await fetch('/api/stations')).json();
+  document.getElementById('tb-reg').innerHTML = d.map(s=>`
+    <tr><td style="font-family:Consolas">${s.stcd}</td><td>${s.stnm}</td>
+    <td>${typeName(s.sttp)}</td><td>${s.lon.toFixed(4)}</td><td>${s.lat.toFixed(4)}</td>
+    <td style="color:#7e9cb8">${s.last_seen || '--'}</td>
+    <td>${s.online?'<i class="dot on"></i>在线':'<i class="dot off"></i>离线'}</td></tr>`).join('');
+}
+async function loadAudit(){
+  const d = await (await fetch('/api/reg_list')).json();
+  const pend = d.filter(x=>x.status==='pending');
+  document.getElementById('pend').textContent = pend.length? `(${pend.length})`:'';
+  document.getElementById('tb-audit').innerHTML = d.filter(x=>x.status!=='approved').map(r=>`
+    <tr><td style="font-family:Consolas">${r.stcd}</td><td>${r.stnm}</td>
+    <td>${typeName(r.sttp)}</td><td>${r.lon.toFixed(4)}, ${r.lat.toFixed(4)}</td>
+    <td>${r.realname||r.owner||'--'}</td><td style="color:#7e9cb8">${r.created_at}</td>
+    <td>${r.status==='pending' ? `
+      <button class="btn sm" onclick="audit('${r.stcd}','approve')">通过</button>
+      <button class="btn sm ghost" onclick="audit('${r.stcd}','reject')">驳回</button>` :
+      `<span class="badge b-danger">已驳回</span>`}</td></tr>`).join('')
+    || '<tr><td colspan="7" style="color:#7e9cb8">暂无待审核记录</td></tr>';
+}
+async function loadDrop(){
+  const d = await (await fetch('/api/discard_stats')).json();
+  document.getElementById('tb-drop').innerHTML = d.map(r=>`
+    <tr><td style="font-family:Consolas">${r.stcd||'--'}</td><td>${r.reason}</td>
+    <td>${r.c}</td><td style="color:#7e9cb8">${r.last}</td></tr>`).join('')
+    || '<tr><td colspan="4" style="color:#7e9cb8">暂无丢弃记录</td></tr>';
+}
+function typeName(t){return {HY:'水文站',WL:'水位站',PP:'雨量站',WQ:'水质站',MET:'气象站'}[t]||t;}
+
+async function audit(stcd, action){
+  const r = await (await fetch('/api/approve',{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({stcd,action})})).json();
+  if(!r.ok) alert(r.msg||'操作失败'); loadAudit(); loadReg();
+}
+
+async function submitReg(){
+  const body = {stcd:document.getElementById('stcd').value, stnm:document.getElementById('stnm').value,
+    sttp:document.getElementById('sttp').value, addr:document.getElementById('addr').value};
+  if(!body.stcd || !body.stnm) return alert('请填写站码和站名');
+  if(pick.lon===null) return alert('请在地图上点选位置');
+  if(pick.utm){ body.utm=true; body.utm_x=pick.lon; body.utm_y=pick.lat; }
+  else { body.lon=pick.lon; body.lat=pick.lat; }
+  const r = await (await fetch('/api/register',{method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)})).json();
+  if(!r.ok) return alert(r.msg||'提交失败');
+  alert('已提交，等待管理员审核');
+  document.getElementById('stcd').value=''; document.getElementById('stnm').value='';
+  loadAudit();
+}
+
+/* ---------- 选点地图 ---------- */
+async function initPicker(){
+  if(IS_AMAP && window.AMap){
+    const map = new AMap.Map('pickmap',{zoom:11, center:[87.20,43.70]});
+    map.on('click', e=>{
+      const lng=e.lnglat.getLng(), lat=e.lnglat.getLat();
+      const w = gcj2wgs(lng,lat);
+      pick={lon:w[0], lat:w[1], utm:false};
+      document.getElementById('lon').value=w[0].toFixed(6);
+      document.getElementById('lat').value=w[1].toFixed(6);
+    });
+    document.getElementById('mapnote').textContent='高德地图：点击选点，坐标自动转为 WGS84 后保存';
+  }else{
+    PICKMAP = L.map('pickmap',{center:[43.45,87.00],zoom:11,attributionControl:false});
+    L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+                {subdomains:'01234567', maxZoom:17}).addTo(PICKMAP);
+    L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=cia_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+                {subdomains:'01234567', maxZoom:17}).addTo(PICKMAP);
+    PICKMAP.fitBounds([[43.10,86.62],[43.78,87.34]]);
+    PICKMAP.on('click', e=>{
+      pick={lon:e.latlng.lng, lat:e.latlng.lat, utm:false};
+      document.getElementById('lon').value=e.latlng.lng.toFixed(6);
+      document.getElementById('lat').value=e.latlng.lat.toFixed(6);
+    });
+    document.getElementById('mapnote').textContent=
+      '在卫星影像上点击选点即可（天地图影像，WGS84 坐标直接入库）。';
+  }
+}
+function gcj2wgs(lng,lat){  // 高德为 GCJ-02，转 WGS84
+  const a=6378245.0, ee=0.00669342162296594323;
+  const dLat=transLat(lng-105,lat-35), dLng=transLng(lng-105,lat-35);
+  const radLat=lat/180*Math.PI; let magic=Math.sin(radLat); magic=1-ee*magic*magic;
+  const sq=Math.sqrt(magic);
+  const dLat2=(dLat*180)/((a*(1-ee))/(magic*sq)*Math.PI);
+  const dLng2=(dLng*180)/(a/sq*Math.cos(radLat)*Math.PI);
+  return [lng*2-(lng+dLng2), lat*2-(lat+dLat2)];
+}
+function transLat(x,y){let r=-100+2*x+3*y+0.2*y*y+0.1*x*y+0.2*Math.sqrt(Math.abs(x));
+  r+=(20*Math.sin(6*x*Math.PI)+20*Math.sin(2*x*Math.PI))*2/3;
+  r+=(20*Math.sin(y*Math.PI)+40*Math.sin(y/3*Math.PI))*2/3;
+  r+=(160*Math.sin(y/12*Math.PI)+320*Math.sin(y*Math.PI/30))*2/3; return r;}
+function transLng(x,y){let r=300+x+2*y+0.1*x*x+0.1*x*y+0.1*Math.sqrt(Math.abs(x));
+  r+=(20*Math.sin(6*x*Math.PI)+20*Math.sin(2*x*Math.PI))*2/3;
+  r+=(20*Math.sin(x*Math.PI)+40*Math.sin(x/3*Math.PI))*2/3;
+  r+=(150*Math.sin(x/12*Math.PI)+300*Math.sin(x/30*Math.PI))*2/3; return r;}
+
+loadReg(); initPicker();
+</script>
+{% if amap_key %}
+<script src="https://webapi.amap.com/maps?v=2.0&key={{ amap_key }}"></script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,41 @@
+# 依赖与缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# 日志与运行态
+logs/
+*.log
+pgdata/
+platform/pgdata/
+platform/logs/
+platform/mosquitto/data/
+system/data/
+system/static/tmp/
+
+# 密钥（不要提交）
+qweather.key
+qweather.host
+*.key
+.env
+.env.*
+
+# 大体积中间数据
+data/dem/
+data/raster/
+data/work/
+data/basemap/
+*.tif
+*.npy
+*.shp
+*.shx
+*.dbf
+*.prj
+system/data/*.db
+*.jsonl
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

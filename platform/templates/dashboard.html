@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block page %}驾驶舱{% endblock %}
+{% block content %}
+<div class="grid g4" style="margin-bottom:14px">
+  <div class="card kpi"><div class="lb">测站总数</div>
+    <div class="vl"><span id="k-n">--</span><span class="un">处</span></div>
+    <div class="sub">全部为已注册测站</div></div>
+  <div class="card kpi"><div class="lb">在线率</div>
+    <div class="vl"><span id="k-rate">--</span><span class="un">%</span></div>
+    <div class="sub"><span id="k-online">--</span> 处在线（30 min 内）</div></div>
+  <div class="card kpi"><div class="lb">24 h 面雨量</div>
+    <div class="vl"><span id="k-rain">--</span><span class="un">mm</span></div>
+    <div class="sub">全流域平均</div></div>
+  <div class="card kpi"><div class="lb">径流站平均流量</div>
+    <div class="vl"><span id="k-q">--</span><span class="un">m³/s</span></div>
+    <div class="sub">平均水位 <span id="k-z">--</span> m</div></div>
+</div>
+
+<div class="grid g2" style="margin-bottom:14px">
+  <div class="card">
+    <h3>近 24 小时降雨过程（面雨量）</h3>
+    <div id="rain" style="height:250px"></div>
+  </div>
+  <div class="card">
+    <h3>实时气象 · 头屯河区
+      <span id="w-src" style="margin-left:auto;font-size:11px;color:#7e9cb8;font-weight:400"></span>
+    </h3>
+    <div style="display:flex;gap:18px;align-items:center;margin-top:8px">
+      <div style="font-size:46px;font-weight:700;font-family:Consolas;color:#fff;
+                  text-shadow:0 0 26px rgba(34,211,238,.45);line-height:1" id="w-temp">--</div>
+      <div>
+        <div style="font-size:16px" id="w-text">--</div>
+        <div style="font-size:12px;color:#7e9cb8;margin-top:6px" id="w-extra">--</div>
+      </div>
+    </div>
+    <div id="w-meta" style="display:flex;gap:16px;margin-top:16px;font-size:12px;color:#9fc0da;flex-wrap:wrap"></div>
+    <div id="w-fc" style="display:flex;gap:10px;margin-top:12px"></div>
+    <div style="margin-top:10px;font-size:11px;color:#7e9cb8" id="w-note"></div>
+  </div>
+</div>
+
+<div class="grid g23">
+  <div class="card">
+    <h3>径流站平均流量过程线（近 48 h）</h3>
+    <div id="runoff" style="height:280px"></div>
+  </div>
+  <div class="card">
+    <h3>站点分布</h3>
+    <div id="map"></div>
+    <div class="legend"><span><i class="dot on"></i>在线</span><span><i class="dot off"></i>离线</span></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+async function loadKpi(){
+  const o = await (await fetch('/api/overview')).json();
+  k('k-n', o.n); k('k-rate', o.rate); k('k-online', o.online);
+  k('k-rain', o.rain24); k('k-q', o.q===null?'--':o.q.toFixed(1)); k('k-z', o.z===null?'--':o.z.toFixed(2));
+}
+function k(id,v){ document.getElementById(id).textContent = v; }
+
+async function loadRain(){
+  const d = await (await fetch('/api/rain24')).json();
+  const c = echarts.init(document.getElementById('rain'));
+  const opt = baseOpt();
+  opt.xAxis = {type:'category', data:d.map(x=>x.h), axisLine:{lineStyle:{color:'#22415c'}},
+               axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.yAxis = {type:'value', name:'mm', nameTextStyle:{color:'#7e9cb8'},
+               splitLine:{lineStyle:{color:'rgba(120,170,210,.12)'}},
+               axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.series = [{type:'bar', data:d.map(x=>x.v), barWidth:'55%',
+                 itemStyle:{borderRadius:[3,3,0,0],
+                   color:new echarts.graphic.LinearGradient(0,0,0,1,
+                     [{offset:0,color:'#22d3ee'},{offset:1,color:'rgba(34,211,238,.12)'}])}}];
+  c.setOption(opt);
+  window.addEventListener('resize',()=>c.resize());
+}
+
+async function loadRunoff(){
+  const d = await (await fetch('/api/runoff')).json();
+  const c = echarts.init(document.getElementById('runoff'));
+  const opt = baseOpt();
+  opt.xAxis = {type:'category', data:d.map(x=>x.h), boundaryGap:false,
+               axisLine:{lineStyle:{color:'#22415c'}},
+               axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.yAxis = {type:'value', name:'m³/s', nameTextStyle:{color:'#7e9cb8'},
+               splitLine:{lineStyle:{color:'rgba(120,170,210,.12)'}},
+               axisLabel:{color:'#7e9cb8',fontSize:10}};
+  opt.series = [{type:'line', smooth:true, showSymbol:false, data:d.map(x=>x.v),
+                 lineStyle:{width:2,color:'#38bdf8'},
+                 areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,
+                   [{offset:0,color:'rgba(56,189,248,.35)'},{offset:1,color:'rgba(56,189,248,0)'}])}}];
+  c.setOption(opt);
+  window.addEventListener('resize',()=>c.resize());
+}
+
+async function loadWeather(){
+  const w = await (await fetch('/api/weather')).json();
+  document.getElementById('w-temp').textContent = w.temp==='--' ? '--' : w.temp + '°';
+  document.getElementById('w-text').textContent = w.text || '--';
+  if(w.humidity && w.humidity!=='--')
+    document.getElementById('w-extra').textContent = `湿度 ${w.humidity}%　${w.wind||''}`;
+  else
+    document.getElementById('w-extra').textContent = w.wind || '';
+
+  const meta = [];
+  if(w.feels) meta.push(`体感 <b style="color:#fff">${w.feels}℃</b>`);
+  if(w.vis)   meta.push(`能见度 <b style="color:#fff">${w.vis} km</b>`);
+  if(w.aqi)   meta.push(`空气 <b style="color:#fff">${w.aqi_cat||''} ${w.aqi}</b>`);
+  document.getElementById('w-meta').innerHTML = meta.join('');
+  if(!meta.length) document.getElementById('w-meta').innerHTML = '';
+
+  const fc = document.getElementById('w-fc');
+  if(w.forecast && w.forecast.length){
+    fc.innerHTML = w.forecast.map(d=>`
+      <div style="flex:1;text-align:center;padding:8px 6px;border:1px solid rgba(34,211,238,.15);
+                  border-radius:8px;background:rgba(34,211,238,.04)">
+        <div style="font-size:11px;color:#7e9cb8">${d.date}</div>
+        <div style="font-size:12.5px;margin:4px 0">${d.text}</div>
+        <div style="font-size:12px;font-family:Consolas;color:#fff">${d.tmin}° ~ ${d.tmax}°</div>
+      </div>`).join('');
+  } else fc.innerHTML = '';
+
+  const src = {qweather:'和风天气', amap:'高德天气', station:'气象站实测'}[w.source] || '';
+  document.getElementById('w-src').textContent = src;
+  document.getElementById('w-note').textContent =
+    w.ok ? (w.obs ? `更新时间 ${w.obs.replace('T',' ').slice(0,16)}` : '')
+         : (w.msg || '天气服务不可用');
+}
+
+async function loadMap(){
+  window._map = L.map('map',{center:[43.45,87.00],zoom:11,
+                             attributionControl:false,zoomControl:true});
+  L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=img_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+              {subdomains:'01234567', maxZoom:17}).addTo(_map);
+  L.tileLayer(`https://t{s}.tianditu.gov.cn/DataServer?T=cia_w&x={x}&y={y}&l={z}&tk={{ tk }}`,
+              {subdomains:'01234567', maxZoom:17}).addTo(_map);
+  const bj = await (await fetch('/static/img/basin.geojson')).json();
+  L.geoJSON(bj,{style:{color:'#22d3ee',weight:2,fill:false,dashArray:'6 4'}}).addTo(_map);
+  setTimeout(()=>{_map.invalidateSize(); _map.fitBounds([[43.12,86.64],[43.75,87.30]]);},300);
+  const st = await (await fetch('/api/stations')).json();
+  window._markers = {};
+  st.forEach(s=>{
+    const m = L.circleMarker([s.lat, s.lon], {radius:5, color:'#fff', weight:1,
+      fillColor: s.online?'#22c55e':'#64748b', fillOpacity:1}).addTo(_map);
+    m.bindPopup(`<b>${s.stcd} ${s.stnm}</b><br>水位 ${s.z ?? '--'} m　流量 ${s.q ?? '--'} m³/s`);
+    window._markers[s.stcd] = m;
+  });
+}
+
+loadKpi(); loadRain(); loadRunoff(); loadWeather(); loadMap();
+setInterval(loadKpi, 10000);
+</script>
+{% endblock %}
+
