@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS sys_log (
 
 -- 初始用户：admin / admin123
 INSERT INTO sys_user (username, passwd, realname, role)
-VALUES ('admin', 'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3',
+VALUES ('admin', '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9',
         '系统管理员', 'admin')
 ON CONFLICT (username) DO NOTHING;
 -- 说明：上面是字符串 "admin123" 的 SHA-256
