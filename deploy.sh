@@ -25,6 +25,8 @@ echo "==> 2/6 拉取代码"
 mkdir -p /opt
 if [ -d "$APP_DIR/.git" ]; then
   cd "$APP_DIR" && git pull --quiet
+elif [ -d "$APP_DIR/platform" ]; then
+  echo "    已有代码目录，跳过拉取"
 else
   git clone --quiet "$REPO" "$APP_DIR"
 fi
