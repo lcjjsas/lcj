@@ -32,10 +32,15 @@ cd "$APP_DIR/platform"
 
 echo "==> 3/6 配置密钥（只写本机，不进仓库）"
 if [ ! -f "$SECRETS" ]; then
-  read -rp "  和风天气 Key: " QWKEY
-  read -rp "  和风天气 Host: " QWHOST
-  read -rp "  雨量账号密码: " RAINPW
-  read -rp "  径流账号密码: " RUNOFFPW
+  if [ -z "${QWKEY:-}" ] || [ -z "${QWHOST:-}" ]; then
+    read -rp "  和风天气 Key: " QWKEY
+    read -rp "  和风天气 Host: " QWHOST
+    read -rp "  雨量账号密码: " RAINPW
+    read -rp "  径流账号密码: " RUNOFFPW
+  else
+    RAINPW="${RAIN_MQTT_PWD:-}"
+    RUNOFFPW="${RUNOFF_MQTT_PWD:-}"
+  fi
   cat > "$SECRETS" <<EOF
 QWKEY=$QWKEY
 QWHOST=$QWHOST
